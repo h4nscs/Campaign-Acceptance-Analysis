@@ -1,0 +1,706 @@
+---
+title: "Hans' Personal Project"
+author: "Hans Christian Soebroto"
+date: "2025-06-19"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, fig.width = 5, fig.height = 7, dev="png")
+```
+
+```{r}
+library(ggplot2)
+library(plotly)
+library(dplyr)
+setwd('D:/Kuliah SMT 4/DMV/UAS as Project') 
+data <- read.csv('data_A.csv')
+
+```
+
+
+# Result {.tabset}
+
+## 1. Data Quality Assessment and Preprocessing
+### Identify Data Quality Issues
+#### Missing Value in each column
+```{r}
+numcols <- c("age", "duration", "campaign", "pdays", "previous")
+charcols <- c("job", "marital", "education", "default", "housing", "loan", "contact", "month", "day_of_week", "poutcome", "y")
+data$job[data$job == ""] <- NA
+data$marital[data$marital == ""] <- NA
+data$education[data$education == ""] <- NA
+data$default[data$default == ""] <- NA
+data$housing[data$housing == ""] <- NA
+data$loan[data$loan == ""] <- NA
+data$contact[data$contact == ""] <- NA
+data$month[data$month == ""] <- NA
+data$day_of_week[data$day_of_week == ""] <- NA
+data$poutcome[data$poutcome == ""] <- NA
+
+colSums(is.na(data))
+
+dim(data)
+```
+
+From the result above, only duration and job column that have missing values. Nine missing values occurs on duration column and seven missing values on job column.
+
+#### Duplicated Records
+```{r}
+sum(duplicated(data))
+```
+From the result above, the data doesn't have any duplicated row. 
+
+#### Inconsistent or unknown categories
+```{r}
+#str(data)
+for (col in colnames(data)){
+  if (col!="X"){
+    print(col)
+  print(sort(unique(data[[col]])))
+  print("========================================")
+  }
+}
+```
+There is no inconsistent value among the feature, but there are some unknown values in categorical feature such as job, marital, education, default, housing, and loan.
+
+#### Outliers or extreme values
+##### Age
+```{r}
+
+ggplotly(
+  ggplot(data, aes(y=`age`)) + geom_boxplot()
+)
+upper_age <- 1.5*IQR(data[["age"]], na.rm=TRUE)+quantile(data[["age"]], 0.75, na.rm=TRUE)
+sum_out_age <- sum(data[["age"]]>upper_age, na.rm=TRUE)
+print(paste("Upper Bound:", upper_age))
+print(sum_out_age)
+print(paste("Percentage: ", sum_out_age/dim(data)[1]*100,"%"))
+
+```
+From the plot above, we can see the upper bound is around 69 and age with value above it will categorized as outlier. There are 87 people (only 1% of the data) who are older than 69 and classified as outlier. 
+
+##### Duration
+```{r}
+
+ggplotly(
+  ggplot(data, aes(y=`duration`)) + geom_boxplot()
+)
+upper_dur <- 1.5*IQR(data[["duration"]], na.rm=TRUE)+quantile(data[["duration"]], 0.75, na.rm=TRUE)
+sum_out_dur <- sum(data[["duration"]]>upper_dur, na.rm=TRUE)
+print(paste("Upper Bound:", upper_dur))
+print(sum_out_dur)
+print(paste("Percentage: ", sum_out_dur/dim(data)[1]*100,"%"))
+```
+
+From the plot above, we can see the upper bound for duration is 644 seconds. There are 603 outliers or equal with 7.32% of data. 
+
+##### Campaign
+```{r}
+ggplotly(
+  ggplot(data, aes(y=`campaign`)) + geom_boxplot()
+)
+upper_camp <- 1.5*IQR(data[["campaign"]], na.rm=TRUE)+quantile(data[["campaign"]], 0.75, na.rm=TRUE)
+sum_out_camp <- sum(data[["campaign"]]>upper_camp, na.rm=TRUE)
+print(paste("Upper Bound:", upper_camp))
+print(sum_out_camp)
+print(paste("Percentage: ", sum_out_camp/dim(data)[1]*100,"%"))
+```
+
+From the campaigns plot, we can see the upper bound for campaign column is 6. Some outliers reached more than 10 contacts during the current campaign compared to max 6 contacts during the previous campaign. We will handle these outliers later. 
+
+##### PDays
+```{r}
+ggplotly(
+  ggplot(data, aes(y=`pdays`)) + geom_boxplot()
+)
+lower_pdays <- quantile(data[["pdays"]], 0.25, na.rm=TRUE)- 1.5*IQR(data[["pdays"]], na.rm=TRUE)
+sum_out_pdays <- sum(data[["pdays"]]<lower_pdays, na.rm=TRUE)
+print(paste("Lower Bound:", lower_pdays))
+print(sum_out_pdays)
+print(paste("Percentage: ", sum_out_pdays/dim(data)[1]*100,"%"))
+```
+from the plot, all the value except 999 are classified as outlier because too many 999 values.  
+
+
+##### Previous
+```{r}
+ggplotly(
+  ggplot(data, aes(y=`previous`)) + geom_boxplot()
+)
+upper_prev <- 1.5*IQR(data[["previous"]], na.rm=TRUE)+quantile(data[["previous"]], 0.75, na.rm=TRUE)
+sum_out_prev <- sum(data[["previous"]]>upper_prev, na.rm=TRUE)
+print(paste("Upper Bound:", upper_prev))
+print(sum_out_prev)
+print(paste("Percentpdays: ", sum_out_prev/dim(data)[1]*100,"%"))
+```
+From the "Previous" plot, it looks like it has 1144 outliers. But we can see the upper bound is 0 so every previous contacts more than 0 is assumed as outliers. These are actually not outliers  because the value of 0 are too many so the median and the Q3 are also 0. The outliers are also in same range with 'campaign' column upper bound. 
+
+#### Noisy or irrelevant values 
+
+```{r}
+for (col in numcols){
+  print(col)
+  print(sort(unique(data[[col]])))
+  print('===========================')
+}
+
+
+get_mode<-function(x){
+  x <- x[!is.na(x)]
+  ux <- unique(x)
+  ux[which.max(tabulate(match(x, ux)))]
+}
+
+```
+In numeric columns, pdays and duration column have noisy values that is '999' in pdays and '0' in duration. The '999' value is intended to show that the person not previously contacted. The column campaign also contains noise value, such as 42, 37, 35, and any other big number. A client is unlikely contacted more than 6 times
+
+```{r}
+sum(data$duration == 0, na.rm=TRUE)
+```
+'0' value in duration could be not a noise if the client does not answer the call from marketer, but in this data it only contains one '0' value duration. We can assume this as a noise and drop it. 
+
+##### Previous More Than 0 When PDays are 999
+
+```{r}
+print(paste("Result of sum(data$previous > 0 & data$pdays == 999): ", sum(data$previous > 0 & data$pdays == 999)))
+
+print(paste("Result of sum(data$poutcome != 'nonexistent' & data$pdays==999): ", sum(data$poutcome != 'nonexistent' & data$pdays==999)))
+
+print(paste("Result of sum(data$poutcome != 'nonexistent' & data$previous==0):", sum(data$poutcome != 'nonexistent' & data$previous==0)))
+
+```
+Pdays with value 999 should be never contacted before, but this shows that 813 rows with 999 pdays value have been contacted before. Since poutcome and previous columns shows more consistent result (0 non nonexistent value in poutcome in 0 valued previous), we can assume those 999 values are noise.
+
+##### Categorical Feature
+
+```{r}
+for (col in charcols){
+  print(col)
+  print(unique(data[[col]]))
+  print('===========================')
+}
+```
+From the result above, we can see no noisy or irrelevant values from the categorical columns. 
+
+
+### Handle the issues  
+
+#### Cleaning the data based on earlier findings
+
+#### Missing Value Cleaning
+```{r}
+print(paste("Job Missing Value percentage:", sum(is.na(data$job))*100/dim(data)[1], "%"))
+print(paste("Duration Missing Value percentage:", sum(is.na(data$duration))*100/dim(data)[1], "%"))
+data <- data[!is.na(data$job), ]
+data <- data[!is.na(data$duration), ]
+colSums(is.na(data))
+
+dim(data)
+
+```
+In this case, the missing value handled by drop it because the missing value are very few and not even reach 1% of all data.
+
+#### Noisy Data  
+
+##### Handle Duration Noise
+```{r}
+data <- data[data$duration!=0, ]
+sum(data$duration==0)
+```
+Data with 0 duration has been dropped. 
+
+##### Handle PDays Noise
+```{r}
+pdays_new <- data$pdays[data$pdays!=999]
+median(pdays_new)
+
+data$pdays[data$previous > 0 & data$pdays == 999] <- median(pdays_new)
+
+print(paste("Result of sum(data$previous > 0 & data$pdays == 999): ", sum(data$previous > 0 & data$pdays == 999)))
+
+print(paste("Result of sum(data$poutcome != 'nonexistent' & data$pdays==999): ", sum(data$poutcome != 'nonexistent' & data$pdays==999)))
+
+print(paste("Result of sum(data$poutcome != 'nonexistent' & data$previous==0):", sum(data$poutcome != 'nonexistent' & data$previous==0)))
+
+```
+Data handled successfully 
+
+#### Cleaning Inconsistent value and unknown value
+
+##### Job
+
+```{r}
+print("Before Handling")
+print(paste("Job:", sum(data$job=="unknown", na.rm=TRUE)))
+print(paste("Unknown in Job:", sum(data$job=="unknown", na.rm=TRUE)*100/dim(data)[1], "%"))
+
+data <- data[data$job!="unknown", ]
+
+print("After Handling")
+print(paste("Job:", sum(data$job=="unknown", na.rm=TRUE)))
+```
+Since unknown is not a valid value for job column and very few of job column contains unknown value compared to the entire dataset, we can drop the unknown value.
+
+##### Marital
+
+```{r}
+print("Before Handling")
+print(paste("Marital:", sum(data$marital=="unknown", na.rm=TRUE)))
+print(paste("Unknown in Marital:", sum(data$marital=="unknown", na.rm=TRUE)*100/dim(data)[1], "%"))
+
+data <- data[data$marital!="unknown", ]
+
+print("After Handling")
+print(paste("marital:", sum(data$marital=="unknown", na.rm=TRUE)))
+```
+Since unknown is not a valid value for marital column and very few of marital column contains unknown value compared to the entire dataset, we can drop the unknown value.
+
+##### Education
+
+```{r}
+print("Before Handling")
+print(paste("Education:", sum(data$education=="unknown", na.rm=TRUE)))
+print(paste("Unknown in Education:", sum(data$education=="unknown", na.rm=TRUE)*100/dim(data)[1], "%"))
+
+data <- data[data$education!="unknown", ]
+
+print("After Handling")
+print(paste("Education:", sum(data$education=="unknown", na.rm=TRUE)))
+```
+Since unknown is not a valid value for education column and few of education column contains unknown value compared to the entire dataset, we can drop the unknown value.
+
+##### Default
+
+```{r}
+print("Before Handling")
+print(paste("Job:", sum(data$job=="unknown", na.rm=TRUE)))
+print(paste("Unknown in Job:", sum(data$job=="unknown", na.rm=TRUE)*100/dim(data)[1], "%"))
+
+```
+For default column, we will not to handle the unknown value because the unknown value is a valid value based on dataset description. 
+
+##### Housing
+
+```{r}
+print("Before Handling")
+print(paste("Housing:", sum(data$housing=="unknown", na.rm=TRUE)))
+print(paste("Unknown in Housing:", sum(data$housing=="unknown", na.rm=TRUE)*100/dim(data)[1], "%"))
+
+```
+For Housing column, unknown can be a valid value although no information about it in the dataset description. We keep the unknown value since it is possibly a valid value. 
+
+##### Loan
+
+```{r}
+print("Before Handling")
+print(paste("Loan:", sum(data$loan=="unknown", na.rm=TRUE)))
+print(paste("Unknown in Loan:", sum(data$loan=="unknown", na.rm=TRUE)*100/dim(data)[1], "%"))
+```
+For Loan column, unknown can be a valid value although no information about it in the dataset description. We keep the unknown value since it is possibly a valid value. 
+
+#### Outlier Handling
+Rule for outlier handling 
+
+Outlier < 5% : We can drop it 
+
+Outlier > 5% : Better to transform
+
+##### Age
+```{r}
+data <- data[data$age<=upper_age, ]
+
+ggplotly(
+  ggplot(data, aes(y=`age`)) + geom_boxplot()
+)
+```
+We can drop outlier in Age column because the outlier don't reach 5%.
+
+##### Duration and Campaign
+```{r}
+data$duration[data$duration>upper_dur]<-median(data$duration, na.rm=TRUE)
+data$campaign[data$campaign>upper_camp]<-median(data$campaign, na.rm=TRUE)
+
+ggplotly(
+  ggplot(data, aes(y=`duration`)) + geom_boxplot() + labs(title="Duration Distribution After Outliers Cleaning")
+)
+ggplotly(
+  ggplot(data, aes(y=`campaign`)) + geom_boxplot() + labs(title="Campaign Distribution After Outliers Cleaning")
+)
+
+```
+We only transform outlier in duration and campaigns column. Inlier from Pdays and 'previous' are only consist of one value and if we transform the outlier, the column will contain only one value. A different handling method needed for Pdays and 'previous' column
+
+##### Pdays
+
+```{r}
+
+data$pdays[data$pdays==999] <- -1
+
+ggplotly(
+  ggplot(data, aes(y=`pdays`)) + geom_boxplot() + labs(title="Pdays Distribution")
+)
+
+
+```
+The 999 value in pdays columns will replaced with -1 to indicate the client not previously contacted. We better not drop it since it is code for not previously contacted and possibly helpful to analyze. With this replacement, the value in pdays will be in smaller range. Meanwhile, we will keep all values in 'previous' column since it's max value are the same as the campaigns column upper bound and there are quite a lot of the outliers. 
+
+
+#### Create a cleaned version of the dataset called clean_data.
+```{r}
+cleaned_data <- data
+write.csv(cleaned_data, "cleaned_data.csv", row.names = FALSE)
+```
+Variable cleaned_data and file cleaned_data.csv has been created
+
+### Summary statistics and initial exploration 
+#### Calculate central tendency and variability for numerical columns 
+```{r}
+for (col in numcols){
+  print(col)
+  print(paste("Mean:",mean(data[[col]])))
+  print(paste("Median:",median(data[[col]])))
+  print(paste("IQR:",IQR(data[[col]])))
+  print(paste("Range:",range(data[[col]])))
+  print(paste("Standard Deviation:",sd(data[[col]])))
+  print(paste("Variance:",var(data[[col]])))
+  print("===========================")
+}
+```
+
+#### Create a summary table to explore one variable across categories 
+
+##### Age by Y
+```{r}
+data %>%
+  group_by(y) %>%
+  summarise(
+    mean_age = mean(age),
+    sd_age = sd(age),
+    var_age = var(age),
+    median_age = median(age),
+    mode_age = get_mode(data$age),
+    max_age = max(age),
+    min_age = min(age),
+    count = n()
+  )
+```
+##### campaign by y
+
+```{r}
+data %>%
+  group_by(y) %>%
+  summarise(
+    mean_campaign = mean(campaign),
+    sd_campaign = sd(campaign),
+    var_campaign = var(campaign),
+    median_campaign = median(campaign),
+    mode_campaign = get_mode(data$campaign),
+    max_campaign = max(campaign),
+    min_campaign = min(campaign),
+    count = n()
+  )
+```
+ 
+##### Duration by y
+
+```{r}
+data %>%
+  group_by(y) %>%
+  summarise(
+    mean_duration = mean(duration),
+    sd_duration = sd(duration),
+    var_duration = var(duration),
+    median_duration = median(duration),
+    mode_duration = get_mode(data$duration),
+    max_duration = max(duration),
+    min_duration = min(duration),
+    count = n()
+  )
+```
+
+##### PDays by y
+
+```{r}
+data %>%
+  group_by(y) %>%
+  summarise(
+    mean_pdays = mean(pdays),
+    sd_pdays = sd(pdays),
+    var_pdays = var(pdays),
+    median_pdays = median(pdays),
+    mode_pdays = get_mode(data$pdays),
+    max_pdays = max(pdays),
+    min_pdays = min(pdays),
+    count = n()
+  )
+```
+
+##### Previous by y
+
+```{r}
+data %>%
+  group_by(y) %>%
+  summarise(
+    mean_previous = mean(previous),
+    sd_previous = sd(previous),
+    var_previous = var(previous),
+    median_previous = median(previous),
+    mode_previous = get_mode(data$previous),
+    max_previous = max(previous),
+    min_previous = min(previous),
+    count = n()
+  )
+```
+
+## 2. Relationship Analysis 
+
+### Explore variable relationships
+
+#### Numerical vs Deposit Y
+```{r}
+
+numcols <- c("age", "duration", "campaign", "pdays", "previous")
+
+
+ggplotly(
+  ggplot(data, aes(y=`duration`, x=`y`, fill=`y`)) + geom_boxplot()+  labs(title = "Duration and Deposit", x="Deposit") 
+)
+ggplotly(
+  ggplot(data, aes(y=`campaign`, x=`y`, fill=`y`)) + geom_boxplot()+  labs(title = "Campaign and Deposit", x="Deposit") 
+)
+
+
+```
+
+From the duration plot, we can see the median in yes deposit value are so close with the q1 with the value 207, indicates 25% of the yes clients are dense in range 180-207 seconds while being contacted. The median are also closer to the min value (63) than max value(642), indicates the half of yes clients are more dense in the range 63-207 seconds than other half that more spread out in the range 207-642 seconds. The median of yes is higher than the no median (165), indicate yes clients spent more time while being contacted than the no client. So, client with longer duration will likely subscribe to a term deposit. 
+
+From the campaign plot, the median from no Deposit is 2, same with the median from yes deposit. No Deposit has IQR of 2 with Q1 = 1 and Q3 = 3. Yes deposit Q1 also 1, but the Q3 is 2, indicating 75% of clients who subscribe to the deposit are contacted twice or less. 
+
+#### Categorical vs Deposit Y 
+
+#### Job and poutcome
+```{r}
+table(data$job, data$y)
+
+table(data$poutcome, data$y)
+
+```
+From the job cross tabular, we can see admin as the highest participant in the campaign, but its because many clients are admin (mode). While, student who join the current campaign has the highest percentage compared to the other job category. This shows that student has a higher possibility to join the campaign program than the other job. 
+
+From the poutcome cross tabular, most of the client are new client who never contacted in the previous marketing campaign. We also can see the only poutcome value which has higher yes client are the "success", indicating successful clients from the previous campaign will more likely to join in the current campaign. Another insight, yes client on failure poutcome has higher percentage than the yes client with nonexistent poutcome, this result indicating previous client campaign will more likely to join current campaign than new client. 
+
+### Feature engineering
+
+#### age_group with levels: "<30", "30–50", ">50"
+```{r}
+age_group <- c()
+
+
+for (a in data$age){
+  if (a<30){
+    age_group <- c(age_group, 1)
+  }else if (a>=30 & a<=50){
+    age_group <- c(age_group, 2)
+  }else if (a>50){
+    age_group <- c(age_group, 3)
+  }
+}
+
+data$age_group <- age_group
+
+ggplotly(
+  ggplot(data, aes(x=`age_group`, fill=`y`)) + geom_bar(position="dodge") + labs(title="Age Group and Y")
+)
+
+```
+
+
+
+#### recency_level based on pdays: "never", "recent", "old"
+```{r}
+recency_level <- c()
+
+for (p in data$pdays){
+  if (p==-1){
+    recency_level <- c(recency_level, "never")
+  }else if (p<=7){
+    recency_level <- c(recency_level, "recent")
+  }else if(p>7){
+     recency_level <- c(recency_level, "old")
+  }
+}
+
+data$recency_level <- recency_level
+
+ggplotly(
+  ggplot(data, aes(x=`recency_level`, fill=`y`)) + geom_bar(position="dodge") + labs(title="Recency Level and Y")
+)
+
+```
+
+
+#### total_contact_score = campaign + previous
+
+```{r}
+total_contact_score <- c()
+
+total_contact_score <- data$previous + data$campaign
+data$total_contact_score <- total_contact_score
+
+ggplotly(
+  ggplot(data, aes( y=`total_contact_score`)) + geom_boxplot() + labs(title="Total Contact Score")
+)
+
+```
+
+### Interactive visualizations of relationships
+
+#### A chart comparing two categorical variables
+```{r}
+ggplotly(
+  ggplot(data, aes(x=`age_group`, fill=`y`)) + geom_bar(position="dodge") + labs(title="Age_group and Y")
+)
+
+
+```
+
+#### A chart comparing one numeric and one categorical
+
+```{r}
+ggplotly(
+  ggplot(data, aes(x=`y`, y=`duration`, fill=`y`)) + geom_boxplot() + labs(title="Duration and Y")
+)
+```
+
+#### A multi-dimensional chart, e.g., faceted by month or grouped by education
+
+```{r}
+
+ggplotly(
+ggplot(data, aes(x = y, fill = y)) +
+  geom_bar() +
+  facet_grid(poutcome ~ recency_level) +
+  labs(title = "Client Based on Previous Outcome and Recency Level",
+       x = "Respon (y)", y = "Jumlah Klien")
+  
+)
+
+#ggplotly(
+ # ggplot(data, aes(x = interaction(age,gender), y = cost, fill = interaction(age, gender)))+
+#  geom_bar(stat = "identity", position = position_dodge())
+  
+#)
+
+```
+
+
+## Insight Storytelling and Recommendations
+
+### 1
+
+```{r}
+previous_biner <- c()
+
+
+for (p in data$previous){
+  if (p==0){
+    previous_biner <- c(previous_biner, "Not Contacted")
+  }else{
+    previous_biner <- c(previous_biner, "Contacted")
+  }
+}
+
+data$previous_biner <- previous_biner
+
+ggplotly(
+  ggplot(data, aes(x=`previous`, fill=`y`)) + geom_bar(position="dodge") + labs(title= "Client Distribution Based On Previous Contact", x="Previously Contacted")
+)
+contact_data <- data%>% filter(previous_biner=="Contacted") %>% group_by(y)
+not_data <- data%>% filter(previous_biner=="Not Contacted") %>% group_by(y)
+
+persentase <- c(sum(contact_data$y == "yes") / nrow(contact_data) * 100,  sum(not_data$y == "yes") / nrow(not_data) * 100)
+label <- c("Contacted", "Not Contacted")
+
+prev_data<- data.frame(
+  label = label, persentase = persentase
+)
+
+ggplotly(
+  ggplot(prev_data, aes(x=label, y=persentase, fill=label)) + geom_bar(stat = "identity") + labs(title="Conversion Rate by Previous Contact to Yes", x="Client Group Based on Previous Contact", y="Conversion Rate (%)")+scale_fill_manual(
+    values = c("Contacted" = "#0072B2", "Not Contacted" = "gray"))
+)
+
+prev_data <- data%>%group_by(previous)
+
+persentase_prev <- c(sum(prev_data$previous==1&prev_data$y=="yes")/nrow(prev_data)*100, 
+                     sum(prev_data$previous==2&prev_data$y=="yes")/nrow(prev_data)*100,
+                     sum(prev_data$previous==3&prev_data$y=="yes")/nrow(prev_data)*100,
+                     sum(prev_data$previous==4&prev_data$y=="yes")/nrow(prev_data)*100,
+                     sum(prev_data$previous==5&prev_data$y=="yes")/nrow(prev_data)*100,
+                     sum(prev_data$previous==6&prev_data$y=="yes")/nrow(prev_data)*100)
+
+
+prev_data <- data.frame(
+  persentase_prev = persentase_prev, label = c("1", "2", "3", "4", "5", "6")
+)
+
+ggplotly(
+  ggplot(prev_data, aes(x=label, y=persentase_prev, fill=label)) + geom_col() + labs(title="Conversion Rate by How Many Previous Contact Occurs", x="Client Group", y="Conversion Rate (%)") + 
+    scale_fill_manual(
+    values = c("1" = "#0072B2", "2" = "gray",
+               "3" = "gray", "4" = "gray", "5" = "gray", "6" = "gray"))
+)
+
+```
+The plots above shows us that the most of the clients here are not contacted in the previous campaign. We can also see the comparison between clients who were contacted in a previous campaign and those who were not, and between clients who joined the current campaign and those who did not and new clients are outnumbered contacted clients, but clients who have been contacted in previous campaign will more likely to join the current campaign, indicating by the higher percentage of conversion rate between previously contacted than not previously contacted. The conversion rate among clients previously contacted is highest when they were contacted only once, before it tends to decline as the number of contact attempts increases. However, this does not necessarily shows causality because clients who were previously contacted may already interested with the campaign. Another thing we can see is the most contacted clients are new clients who were just contacted during this campaign, which is good for the future campaign as the contacted client in the previous campaign has a bigger chance to join the campaign and subscribe to a deposit. From the first plot, clients who previously contacted at least twice have very low response with the lowest response are clients who previously contacted 6 times. 
+
+From the plot and findings above, it is better to focus future campaigns on previously contacted client who were contacted only once because it has the highest conversion rate.
+
+
+### 2 
+
+```{r}
+data$age_group <- factor(data$age_group,
+                         levels = c(1, 2, 3),
+                         labels = c("Younger than 30", "30-50", "Older than 50"))
+```
+
+```{r}
+
+age_data <- data %>% filter(y=="yes") %>% group_by(age_group)
+
+ggplotly(
+  ggplot(data, aes(x=`age_group`, fill=`y`)) + geom_bar(position="dodge") + labs(title="Age Group Distribution and Comparison")
+)
+ggplotly(
+  ggplot(age_data, aes(x=`age_group`, fill=age_group)) + geom_bar() + scale_fill_manual(
+    values = c("Younger than 30" = "gray", "30-50" = "#0072B2", "Older than 50" = "gray")) + labs(title="Subscribed Clients Based On Age Group")
+)
+persentase_age <- c(sum(data$age_group=="Younger than 30"&data$y=="yes")/nrow(data)*100, 
+                    sum(data$age_group=="30-50"&data$y=="yes")/nrow(data)*100, 
+                    sum(data$age_group=="Older than 50"&data$y=="yes")/nrow(data)*100)
+label <- c("Younger than 30", "30-50", "Older than 50")
+
+age_data <- data.frame(persentase_age=persentase_age, label=label)
+ggplotly(
+  ggplot(age_data, aes(x=label, y=persentase_age, fill=label)) + geom_col() + labs(title="Conversion Rate By Age Group", x="Age Group", y="Conversion Rate (%)") + 
+    scale_fill_manual(
+    values = c("Younger than 30" = "gray", "30-50" = "#0072b2",
+               "Older than 50" = "gray"))
+)
+ggplotly(
+  ggplot(data, aes(y=`age`, x=`y`, fill=`y`)) + geom_boxplot() + labs(title="Age Group Distribution")
+)
+
+
+```
+
+
+The plot above shows us that the most yes client are in the range of 30-50 years of age. Clients who joined this campaign were more spread out with median of 36 and IQR of 18, higher than clients who did not join with 38 median and IQR of 14. Group 30-50 years old also has the highest conversion rate not only become the highest in number which indicates this group is more likely to subscribe than the other group potentially this group has more stable finances than the younger groups and trusts financial services more than older ages group. However, many factors such as job and loan could also contribute to the correlation between age group and the campaign result. 
+
+For the future, its better to focus on clients in 30-50 group since it has the largest number and the highest possibility to join the campaign. 
+
+
